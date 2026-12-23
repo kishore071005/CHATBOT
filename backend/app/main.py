@@ -1,10 +1,10 @@
 """FastAPI application entry point for Kishore."""
 
 from contextlib import asynccontextmanager
-import os
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.database import init_db
@@ -57,7 +57,31 @@ async def health_check() -> HealthResponse:
     )
 
 
-# Serve built React frontend in single-server local mode (Vercel serves frontend/dist directly)
-FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
-if not os.getenv("VERCEL") and FRONTEND_DIST.exists():
-    app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="frontend")
+# Serve built React frontend in both local single-server mode and Vercel FastAPI routing
+ROOT_DIR = Path(__file__).resolve().parents[2]
+FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
+ASSETS_DIR = FRONTEND_DIST / "assets"
+
+if ASSETS_DIR.exists():
+    app.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
+
+
+@app.get("/", include_in_schema=False)
+async def serve_root():
+    index_file = FRONTEND_DIST / "index.html"
+    if index_file.exists():
+        return FileResponse(str(index_file))
+    return {"status": "ok", "app_name": settings.app_name, "message": "API is running"}
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+async def serve_spa(full_path: str):
+    if full_path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="Not Found")
+    candidate = FRONTEND_DIST / full_path
+    if candidate.is_file():
+        return FileResponse(str(candidate))
+    index_file = FRONTEND_DIST / "index.html"
+    if index_file.exists():
+        return FileResponse(str(index_file))
+    raise HTTPException(status_code=404, detail="Not Found")
