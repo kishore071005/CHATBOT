@@ -1,6 +1,7 @@
 """FastAPI application entry point for Kishore."""
 
 from contextlib import asynccontextmanager
+import os
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,7 +17,11 @@ from app.routes.settings import router as settings_router
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Initialize local SQLite database cleanly on startup."""
-    init_db()
+    try:
+        init_db()
+    except Exception:
+        # Keep app responsive even if ephemeral storage cannot initialize on cold start
+        pass
     yield
 
 
@@ -52,7 +57,7 @@ async def health_check() -> HealthResponse:
     )
 
 
-# Serve built React frontend in single-server mode when dist/ exists
+# Serve built React frontend in single-server local mode (Vercel serves frontend/dist directly)
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
-if FRONTEND_DIST.exists():
+if not os.getenv("VERCEL") and FRONTEND_DIST.exists():
     app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="frontend")
